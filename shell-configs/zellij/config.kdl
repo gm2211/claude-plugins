@@ -283,7 +283,9 @@ default_cwd "~"
 
 default_shell "/bin/zsh"
 
-copy_command "pbcopy"
+// copy_command is unset on purpose: zellij then copies via OSC 52, which kitty
+// writes to the local macOS clipboard. Works locally and over ssh (pbcopy would
+// copy into the remote Mac's clipboard).
 
 copy_on_select true
 
