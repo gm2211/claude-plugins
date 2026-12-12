@@ -547,7 +547,10 @@ source ~/.config/zsh/functions.zsh
 # ---------------------------------------------------------------------------
 #  Auto-start Zellij
 # ---------------------------------------------------------------------------
-if [[ -z "$ZELLIJ" ]]; then
+# Skip when:
+#   - $ZELLIJ already set (already inside zellij)
+#   - $SSH_CONNECTION set (ssh session — avoid nesting inside the local zellij; use studio())
+if [[ -z "$ZELLIJ" && -z "$SSH_CONNECTION" ]]; then
     if command -v zellij &>/dev/null; then
         zellij -l welcome
     fi

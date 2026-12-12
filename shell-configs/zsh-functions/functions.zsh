@@ -2605,12 +2605,14 @@ kc() {
   esac
 }
 
-# studio [session] — attach to zellij on the Mac Studio over ssh.
-# Never nests: inside local zellij the outer session swallows every Super/Alt
-# keybind, so from there it opens a separate kitty window instead.
+# studio [session] — attach to zellij as gm2211 on the Mac Studio.
+# Tailscale only allows ssh as argos, so this logs in as argos and runs
+# `su - gm2211` (asks for gm2211's password). Never nests: inside local zellij
+# the outer session swallows every Super/Alt keybind, so from there it opens a
+# separate kitty window instead.
 studio() {
-  local host="${STUDIO_HOST:-gm2211@g-studio}" session="${1:-studio}"
-  local -a cmd=(env TERM=xterm-256color ssh -t "$host" /opt/homebrew/bin/zellij attach --create "$session")
+  local host="${STUDIO_HOST:-argos@g-studio}" user="${STUDIO_USER:-gm2211}" session="${1:-studio}"
+  local -a cmd=(env TERM=xterm-256color ssh -t "$host" "su - $user -c '/opt/homebrew/bin/zellij attach --create $session'")
   if [[ -n "$ZELLIJ" ]]; then
     open -na kitty --args "${cmd[@]}"
   else
