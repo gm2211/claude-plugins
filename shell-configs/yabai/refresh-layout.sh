@@ -14,14 +14,19 @@ if [ "${1:-}" = --watch ]; then
   trap 'rm -f "$watch"' EXIT
   trap 'exit 1' HUP INT TERM
   while kill -0 "$pid" 2>/dev/null; do
-    sleep 0.085
+    sleep 0.35
     # Avoid starting jq on idle ticks. Include tree endpoints so a short
     # lived window can leave evidence even if it closed between polls.
-    raw=$(yabai -m query --spaces id,type,is-visible,windows,first-window,last-window --space) || continue
+    tree=$(yabai -m query --spaces id,type,is-visible,windows,first-window,last-window --space) || continue
+    # Calendar can disappear without losing its ID or its AX reference.
+    tiles=$(yabai -m query --windows id,space,is-visible,split-type --space) || continue
+    raw="$tree$tiles"
     [ "$raw" != "${last_raw:-}" ] || continue
-    # Window order changes on focus. Compare membership only.
-    snapshot=$(printf '%s\n' "$raw" | jq -c '
-      select(.type == "bsp" and ."is-visible") | [.id, (.windows | sort), ."first-window", ."last-window"]
+    # Ignore focus ordering but detect visibility changes within the same tree.
+    snapshot=$(printf '%s\n' "$tree" "$tiles" | jq -cs '
+      .[1] as $tiles | .[0] | select(.type == "bsp" and ."is-visible")
+      | [.id, (.windows | sort), ."first-window", ."last-window",
+         ($tiles | map(select(."split-type" != "none")) | sort_by(.id))]
     ') || continue
     if [ -n "$snapshot" ] && [ "$snapshot" != "${previous:-}" ]; then
       # Retry on the next tick if a concurrent signal holds the lock.
@@ -55,9 +60,18 @@ sleep 0.08
 stale_tiles() {
   printf '%s\n' "$windows" | jq -r --argjson tree "$1" '
     . as $windows
+    # An invisible window can still own a split on the active desktop.
+    | (select(any(.[]; ."is-visible" and ."is-floating" == false
+                      and ."stack-index" == 0 and ."split-type" != "none"))
+       | .[] | select(."is-visible" == false and .space == $tree.index
+                      and (."split-type" == "vertical" or ."split-type" == "horizontal")
+                      and ."stack-index" == 0 and ."is-sticky" == false
+                      and ."is-floating" == false and ."is-minimized" == false
+                      and ."is-hidden" == false and .role == "AXWindow")
+       | .id),
     # Two leaves must share a split. Different axes mean there is
     # still an interior tile, even if both endpoints are alive.
-    | (map(select(."is-visible" and ."is-floating" == false and ."is-sticky" == false
+      (map(select(."is-visible" and ."is-floating" == false and ."is-sticky" == false
                   and ."stack-index" == 0 and ."split-type" != "none"))
        | select(length == 2 and (map(.id) | sort) ==
                 ([$tree."first-window", $tree."last-window"] | sort))
@@ -105,12 +119,12 @@ printf '%s\n' "$current" | jq -e --argjson before "$space" '
 windows=$(yabai -m query --windows --space "$index")
 [ "$stale" = "$(stale_tiles "$current")" ] || exit 0
 # Rebuild only this desktop if the same dead tile survived the refresh.
-# A rebuild can put the focused window first. Keep the previous left/right
+# A rebuild can put the focused window first. Keep the previous reading
 # order if the same pair still occupies the desktop after the rebuild.
 pair=$(printf '%s\n' "$windows" | jq -r '
   map(select(."is-visible" and ."is-floating" == false and ."is-sticky" == false
-             and ."stack-index" == 0)) | sort_by(.frame.x)
-  | select(length == 2 and .[0].frame.x < .[1].frame.x)
+             and ."stack-index" == 0)) | sort_by(.frame.x, .frame.y)
+  | select(length == 2 and (.[0].frame.x < .[1].frame.x or .[0].frame.y < .[1].frame.y))
   | "\(.[0].id) \(.[1].id)"')
 yabai -m space "$index" --layout bsp
 if [ -n "$pair" ]; then
