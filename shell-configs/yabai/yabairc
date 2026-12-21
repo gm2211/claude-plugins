@@ -39,11 +39,13 @@ yabai -m rule --add app="^Karabiner" manage=off
 yabai -m rule --add app="^Archive Utility$" manage=off
 yabai -m rule --add app="^Finder$" title="^(Copy|Move|Delete|Connecting)" manage=off
 
-# Self-heal: restart yabai when a closed window still holds a tile
-# (see heal-ghosts.sh). Only restarts when a leftover entry is found.
-# Not on space_changed: switching spaces never creates a ghost, and firing
-# there ran the check (and restarts) on every space switch.
-HEAL_GHOSTS="$(dirname "$(readlink -f "$0")")/heal-ghosts.sh"
-for event in application_terminated window_destroyed; do
-  yabai -m signal --add label="heal_ghosts_$event" event="$event" action="$HEAL_GHOSTS"
+# Coalesce changes and reapply the current split after apps settle.
+refresh="$(dirname "$(readlink -f "$0")")/refresh-layout.sh"
+for event in window_created window_destroyed window_focused window_moved window_resized \
+             window_minimized window_deminimized application_terminated space_changed; do
+  yabai -m signal --add label="refresh_$event" event="$event" action="'$refresh'"
 done
+
+# Some apps never send window_destroyed when the last window closes.
+# Check for changes in window membership, without retiling on a timer.
+"$refresh" --watch </dev/null >/dev/null 2>&1 &
